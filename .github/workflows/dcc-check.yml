@@ -1,0 +1,150 @@
+name: DCC check
+
+on:
+  push:
+    branches: [dcc-check]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dcc-check
+  cancel-in-progress: true
+
+env:
+  CONFIGURE: >-
+    -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+    -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+  OTHER_TESTS: CmaskFastClear;DccKeyLayout;DccKeySharing;DccUnwritableKeys;DepthSurfaceReuse;DisplayBufferDcc;Graphics;GuestTextureResource;Recorder;ResidentTargetRegisterClear;TargetStateMemo;TextureFormat;TextureService;TextureTiling
+
+jobs:
+  linux:
+    name: linux ${{ matrix.variant }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: fix
+            sha: ef63a6f14aea773e0670dbd53df6745a052323d3
+          - variant: base
+            sha: 496b2139908ebbd3ca7aebd5c1bbd607b43742d1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      EXECUTION_TESTS: >-
+        DccKeyPipeAlignment;DccKeyPresync;DccKeysFinishedFill;DccKeysFirstWrite;FillCoverKeys;SampledClearKeys;SgprPatternFillKeys;StagedClearSampledRead;PackedUnorm4444DccTarget;PresentKeyWriterWait;T1DccDepthFastRevalidate;TextureMinLodResident;SampledCacheBudget;Srgb8ColorTarget;ClampedGlobalFill;MemoryValueFill;Color565Target;ImageArrayWindowPastLayerLimit;CachedImageMultisampleGuard;LayeredVolumeSubmit;MultisampleTargetReuse;SampleMultisampleTarget;UnclampedNormalizedBlend;FormatD16;StorageImageMips;StorageFlushOrdering;StorageOneSliceArray;StorageOneSliceAlias;StoragePaddingBlocks;StorageCacheBudget;StorageCacheEntries;StorageFillBetweenTexels;StorageEvictionGuestWrites;StorageFreedMemory;StorageKeptBesideCpuWrite;StorageWriteBackOverhang;StorageTextureNonResident;StorageSegmentVolumeUpload;HostWritePendingStorage;ImageStoreMipLine;ViewPastLastMip;LevelPastLastMip;PackedMipTailTarget;PartiallyResidentSnapshot;SnapshotPageDigest;GcnFastClearColorTarget;DepthStorageReuse;DepthSurfaceFromStorage
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: .dcc-check
+          persist-credentials: false
+          sparse-checkout: .github/dcc_check.py
+          sparse-checkout-cone-mode: false
+      - name: Check out the submodules
+        run: git submodule update --init --recursive --depth 1 --jobs 8
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Install the build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libx11-dev libxext-dev libxrandr-dev libudev-dev libasound2-dev libpulse-dev libvulkan1
+      - name: Build and verify lavapipe
+        run: bash tools/ci_lavapipe.sh --build
+      - uses: hendrikmuhs/ccache-action@v1.2.28
+        with:
+          key: dcc-check-linux-${{ matrix.variant }}
+          max-size: 2G
+      - name: Configure
+        run: |
+          mkdir -p build/.cmake/api/v1/query && touch build/.cmake/api/v1/query/codemodel-v2
+          cmake -S . -B build $CONFIGURE -DANYPS5_ENABLE_SPIRV_TOOLS=ON "-DANYPS5_AGC_EXECUTION_TESTS=${EXECUTION_TESTS// /}"
+      - name: Check that every test executable is registered with ctest
+        run: python3 tools/check_test_registration.py build
+      - name: Build the selected tests
+        run: python3 .dcc-check/.github/dcc_check.py build
+      - name: Run the selected tests on lavapipe
+        if: ${{ !cancelled() && hashFiles('build/build.ninja') != '' }}
+        env:
+          ANYPS5_REQUIRE_VULKAN: 1
+        run: python3 .dcc-check/.github/dcc_check.py test
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-${{ matrix.variant }}
+          path: |
+            ctest.log
+            ctest.xml
+          if-no-files-found: ignore
+
+  windows:
+    name: windows fix
+    runs-on: windows-latest
+    timeout-minutes: 340
+    env:
+      EXECUTION_TESTS: DccKeysFirstWrite;FillCoverKeys
+      WINLIBS_RELEASE: 15.2.0posix-14.0.0-ucrt-r7
+      WINLIBS_ZIP: winlibs-x86_64-posix-seh-gcc-15.2.0-mingw-w64ucrt-14.0.0-r7.zip
+      WINLIBS_SHA256: cb2fbad6162540cdf5e1facdce08d4dac359e8cf64f7f696a99274291763b815
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ef63a6f14aea773e0670dbd53df6745a052323d3
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: .dcc-check
+          persist-credentials: false
+          sparse-checkout: .github/dcc_check.py
+          sparse-checkout-cone-mode: false
+      - name: Check out the submodules
+        run: git submodule update --init --recursive --depth 1 --jobs 8
+      - name: Point the WinLibs CMake at the CA bundle of Git for Windows
+        run: |
+          for prefix in ucrt64 mingw64; do
+            bundle="C:/Program Files/Git/$prefix/etc/ssl/certs/ca-bundle.crt"
+            if [ -f "$bundle" ]; then echo "SSL_CERT_FILE=$bundle" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          echo "::error::No CA bundle found in Git for Windows"; exit 1
+      - name: Install WinLibs
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/winlibs.zip" "https://github.com/brechtsanders/winlibs_mingw/releases/download/$WINLIBS_RELEASE/$WINLIBS_ZIP"
+          echo "$WINLIBS_SHA256  $RUNNER_TEMP/winlibs.zip" | sha256sum -c -
+          7z x "$RUNNER_TEMP/winlibs.zip" -oC:/winlibs > /dev/null
+          echo 'C:\winlibs\mingw64\bin' >> "$GITHUB_PATH"
+      - uses: hendrikmuhs/ccache-action@v1.2.28
+        with:
+          key: dcc-check-windows
+      - name: Ask CMake for its targets
+        run: mkdir -p build/.cmake/api/v1/query && touch build/.cmake/api/v1/query/codemodel-v2
+      - name: Configure
+        shell: cmd
+        run: cmake -S . -B build %CONFIGURE% "-DANYPS5_VIDEO_OUT_TEST_DRIVER=windows" "-DANYPS5_AGC_EXECUTION_TESTS=%EXECUTION_TESTS%"
+      - name: Check that every test executable is registered with ctest
+        shell: cmd
+        run: python tools/check_test_registration.py build
+      - name: Build the selected tests
+        shell: cmd
+        run: python .dcc-check/.github/dcc_check.py build
+      - name: Run the selected tests (the ones that need Vulkan skip)
+        if: ${{ !cancelled() && hashFiles('build/build.ninja') != '' }}
+        shell: cmd
+        run: python .dcc-check/.github/dcc_check.py test
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-fix
+          path: |
+            ctest.log
+            ctest.xml
+          if-no-files-found: ignore
