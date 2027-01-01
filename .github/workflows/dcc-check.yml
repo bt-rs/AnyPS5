@@ -25,11 +25,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: control
-            sha: f945c1dd856d9f09b921013f7b0db9b2a8b06ff3
+          - variant: fix
+            sha: c17fb5da88ee42f548b269ecb4e2971bfae754b7
             cache: fix
-            execution: DccKeysFirstWrite
-            others: DccKeySharing
+            execution: DccKeyPipeAlignment;DccKeyPresync;DccKeysFinishedFill;DccKeysFirstWrite;FillCoverKeys;SampledClearKeys;SgprPatternFillKeys;StagedClearSampledRead;PackedUnorm4444DccTarget;PresentKeyWriterWait;T1DccDepthFastRevalidate;TextureMinLodResident;SampledCacheBudget;Srgb8ColorTarget;ClampedGlobalFill;MemoryValueFill;Color565Target;ImageArrayWindowPastLayerLimit;CachedImageMultisampleGuard;LayeredVolumeSubmit;MultisampleTargetReuse;SampleMultisampleTarget;UnclampedNormalizedBlend;FormatD16;StorageImageMips;StorageFlushOrdering;StorageOneSliceArray;StorageOneSliceAlias;StoragePaddingBlocks;StorageCacheBudget;StorageCacheEntries;StorageFillBetweenTexels;StorageEvictionGuestWrites;StorageFreedMemory;StorageKeptBesideCpuWrite;StorageWriteBackOverhang;StorageTextureNonResident;StorageSegmentVolumeUpload;HostWritePendingStorage;ImageStoreMipLine;ViewPastLastMip;LevelPastLastMip;PackedMipTailTarget;PartiallyResidentSnapshot;SnapshotPageDigest;GcnFastClearColorTarget;DepthStorageReuse;DepthSurfaceFromStorage;AlphaToCoverage;DepthFastClearSubmit;DepthPlaneSampling;DrawWriteRanges;ImportAfterLabelTrap;NativeMultisampleDepth;ResidentHeapMirror;StencilPlaneMemory;DepthPlaneAlias;IdleShadowAlias;StorageImageAlias
+            others: CmaskFastClear;DccKeyLayout;DccKeySharing;DccUnwritableKeys;DepthSurfaceReuse;DisplayBufferDcc;Graphics;GuestTextureResource;Recorder;ResidentTargetRegisterClear;TargetStateMemo;TextureFormat;TextureService;TextureTiling;WriteTracking
+          - variant: base
+            sha: 3577de0e6061bc9bf5b39c741118ff15503ab888
+            cache: base
+            execution: DccKeyPipeAlignment;DccKeyPresync;DccKeysFinishedFill;DccKeysFirstWrite;FillCoverKeys;SampledClearKeys;SgprPatternFillKeys;StagedClearSampledRead;PackedUnorm4444DccTarget;PresentKeyWriterWait;T1DccDepthFastRevalidate;TextureMinLodResident;SampledCacheBudget;Srgb8ColorTarget;ClampedGlobalFill;MemoryValueFill;Color565Target;ImageArrayWindowPastLayerLimit;CachedImageMultisampleGuard;LayeredVolumeSubmit;MultisampleTargetReuse;SampleMultisampleTarget;UnclampedNormalizedBlend;FormatD16;StorageImageMips;StorageFlushOrdering;StorageOneSliceArray;StorageOneSliceAlias;StoragePaddingBlocks;StorageCacheBudget;StorageCacheEntries;StorageFillBetweenTexels;StorageEvictionGuestWrites;StorageFreedMemory;StorageKeptBesideCpuWrite;StorageWriteBackOverhang;StorageTextureNonResident;StorageSegmentVolumeUpload;HostWritePendingStorage;ImageStoreMipLine;ViewPastLastMip;LevelPastLastMip;PackedMipTailTarget;PartiallyResidentSnapshot;SnapshotPageDigest;GcnFastClearColorTarget;DepthStorageReuse;DepthSurfaceFromStorage;AlphaToCoverage;DepthFastClearSubmit;DepthPlaneSampling;DrawWriteRanges;ImportAfterLabelTrap;NativeMultisampleDepth;ResidentHeapMirror;StencilPlaneMemory;DepthPlaneAlias;IdleShadowAlias;StorageImageAlias
+            others: CmaskFastClear;DccKeyLayout;DccKeySharing;DccUnwritableKeys;DepthSurfaceReuse;DisplayBufferDcc;Graphics;GuestTextureResource;Recorder;ResidentTargetRegisterClear;TargetStateMemo;TextureFormat;TextureService;TextureTiling;WriteTracking
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     env:
@@ -44,7 +49,7 @@ jobs:
         with:
           path: .dcc-check
           persist-credentials: false
-          sparse-checkout: .github
+          sparse-checkout: .github/dcc_check.py
           sparse-checkout-cone-mode: false
       - name: Check out the submodules
         run: git submodule update --init --recursive --depth 1 --jobs 8
@@ -62,8 +67,6 @@ jobs:
         with:
           key: dcc-check-linux-${{ matrix.cache }}
           max-size: 2G
-      - name: Add an entry for single cases
-        run: python3 .dcc-check/.github/dcc_control.py patch
       - name: Configure
         run: |
           mkdir -p build/.cmake/api/v1/query && touch build/.cmake/api/v1/query/codemodel-v2
@@ -72,7 +75,104 @@ jobs:
         run: python3 tools/check_test_registration.py build
       - name: Build the selected tests
         run: python3 .dcc-check/.github/dcc_check.py build
-      - name: Run each new case with the fix on and off
+      - name: Run the selected tests on lavapipe
+        if: ${{ !cancelled() && hashFiles('build/build.ninja') != '' }}
         env:
           ANYPS5_REQUIRE_VULKAN: 1
-        run: python3 .dcc-check/.github/dcc_control.py run
+        run: python3 .dcc-check/.github/dcc_check.py test
+      - name: Install the validation layer
+        if: ${{ !cancelled() && hashFiles('build/build.ninja') != '' }}
+        env:
+          SDK: 1.4.370.0
+          SHA256: bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/sdk.tar.xz" "https://sdk.lunarg.com/sdk/download/$SDK/linux/vulkansdk-linux-x86_64-$SDK.tar.xz"
+          echo "$SHA256  $RUNNER_TEMP/sdk.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/sdk"
+          tar -xJf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP/sdk" --wildcards '*/x86_64/lib/libvulkan.so*' '*/x86_64/lib/libVkLayer_khronos_validation.so' '*/x86_64/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json'
+          root="$RUNNER_TEMP/sdk/$SDK/x86_64"
+          cat "$root/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json" | head -12
+          echo "VK_LAYER_PATH=$root/share/vulkan/explicit_layer.d" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
+      - name: Run the same tests under the validation layer
+        if: ${{ !cancelled() && hashFiles('build/build.ninja') != '' }}
+        run: |
+          python3 .dcc-check/.github/dcc_check.py validate
+          xz -T0 validation.log
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-${{ matrix.variant }}
+          path: |
+            ctest.log
+            ctest.xml
+            validation.json
+            validation.xml
+            validation.log.xz
+          if-no-files-found: ignore
+
+  windows:
+    name: windows fix
+    runs-on: windows-latest
+    timeout-minutes: 340
+    env:
+      EXECUTION_TESTS: DccKeysFirstWrite;FillCoverKeys
+      WINLIBS_RELEASE: 15.2.0posix-14.0.0-ucrt-r7
+      WINLIBS_ZIP: winlibs-x86_64-posix-seh-gcc-15.2.0-mingw-w64ucrt-14.0.0-r7.zip
+      WINLIBS_SHA256: cb2fbad6162540cdf5e1facdce08d4dac359e8cf64f7f696a99274291763b815
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: c17fb5da88ee42f548b269ecb4e2971bfae754b7
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: .dcc-check
+          persist-credentials: false
+          sparse-checkout: .github/dcc_check.py
+          sparse-checkout-cone-mode: false
+      - name: Check out the submodules
+        run: git submodule update --init --recursive --depth 1 --jobs 8
+      - name: Point the WinLibs CMake at the CA bundle of Git for Windows
+        run: |
+          for prefix in ucrt64 mingw64; do
+            bundle="C:/Program Files/Git/$prefix/etc/ssl/certs/ca-bundle.crt"
+            if [ -f "$bundle" ]; then echo "SSL_CERT_FILE=$bundle" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          echo "::error::No CA bundle found in Git for Windows"; exit 1
+      - name: Install WinLibs
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/winlibs.zip" "https://github.com/brechtsanders/winlibs_mingw/releases/download/$WINLIBS_RELEASE/$WINLIBS_ZIP"
+          echo "$WINLIBS_SHA256  $RUNNER_TEMP/winlibs.zip" | sha256sum -c -
+          7z x "$RUNNER_TEMP/winlibs.zip" -oC:/winlibs > /dev/null
+          echo 'C:\winlibs\mingw64\bin' >> "$GITHUB_PATH"
+      - uses: hendrikmuhs/ccache-action@v1.2.28
+        with:
+          key: dcc-check-windows
+      - name: Ask CMake for its targets
+        run: mkdir -p build/.cmake/api/v1/query && touch build/.cmake/api/v1/query/codemodel-v2
+      - name: Configure
+        shell: cmd
+        run: cmake -S . -B build %CONFIGURE% "-DANYPS5_VIDEO_OUT_TEST_DRIVER=windows" "-DANYPS5_AGC_EXECUTION_TESTS=%EXECUTION_TESTS%"
+      - name: Check that every test executable is registered with ctest
+        shell: cmd
+        run: python tools/check_test_registration.py build
+      - name: Build the selected tests
+        shell: cmd
+        run: python .dcc-check/.github/dcc_check.py build
+      - name: Run the selected tests (the ones that need Vulkan skip)
+        if: ${{ !cancelled() && hashFiles('build/build.ninja') != '' }}
+        shell: cmd
+        run: python .dcc-check/.github/dcc_check.py test
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-fix
+          path: |
+            ctest.log
+            ctest.xml
+          if-no-files-found: ignore
