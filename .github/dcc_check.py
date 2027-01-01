@@ -35,7 +35,16 @@ def targets(build):
 
 
 def build_tests(build):
-    failed = subprocess.run(["cmake", "--build", str(build), "--target", *targets(build), "--", "-k", "0"]).returncode
+    names = set(targets(build))
+    programs = {json.loads(file.read_text(encoding="utf-8")).get("name") for file in (build / ".cmake/api/v1/reply").glob("target-*.json") if json.loads(file.read_text(encoding="utf-8")).get("type") == "EXECUTABLE"}
+    listing = json.loads(subprocess.run(["ctest", "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True, check=True).stdout)
+    for test in listing["tests"]:
+        used = {base(part.split("=", 1)[-1]) for part in test.get("command", [])} & programs
+        if used & names:
+            for extra in sorted(used - names):
+                print(f"{test['name']} also runs {extra}", flush=True)
+            names |= used
+    failed = subprocess.run(["cmake", "--build", str(build), "--target", *sorted(names), "--", "-k", "0"]).returncode
     print(f"build exit {failed}", flush=True)
     return failed
 
@@ -43,7 +52,7 @@ def build_tests(build):
 def run_tests(build):
     names = set(targets(build))
     listing = json.loads(subprocess.run(["ctest", "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True, check=True).stdout)
-    tests = [test["name"] for test in listing["tests"] if names & {base(part) for part in test.get("command", [])}]
+    tests = [test["name"] for test in listing["tests"] if names & {base(part.split("=", 1)[-1]) for part in test.get("command", [])}]
     print(f"{len(tests)} tests selected", flush=True)
     pattern = "^(" + "|".join(re.escape(name) for name in tests) + ")$"
     log, xml = Path("ctest.log").resolve(), Path("ctest.xml").resolve()
@@ -62,7 +71,7 @@ def run_tests(build):
 def validate_tests(build):
     names = set(targets(build))
     listing = json.loads(subprocess.run(["ctest", "--test-dir", str(build), "--show-only=json-v1"], capture_output=True, text=True, check=True).stdout)
-    tests = [test["name"] for test in listing["tests"] if names & {base(part) for part in test.get("command", [])}]
+    tests = [test["name"] for test in listing["tests"] if names & {base(part.split("=", 1)[-1]) for part in test.get("command", [])}]
     pattern = "^(" + "|".join(re.escape(name) for name in tests) + ")$"
     env = dict(os.environ, VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation", VK_LOADER_DEBUG="layer", ANYPS5_NO_SHADER_CACHE="1", ANYPS5_REQUIRE_VULKAN="1")
     log, xml = Path("validation.log").resolve(), Path("validation.xml").resolve()
