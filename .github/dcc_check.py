@@ -91,7 +91,9 @@ def validate_tests(build):
     print(f"=== layer inserted in {sum(entry['inserted'] > 0 for entry in result.values())} tests, missing in {sum(entry['missing'] > 0 for entry in result.values())}", flush=True)
     for vuid in sorted({vuid for entry in result.values() for vuid in entry["vuids"]}):
         print(f"=== {vuid}: {sum(vuid in entry['vuids'] for entry in result.values())} tests", flush=True)
-    return 0
+    loaded = sum(entry["inserted"] > 0 for entry in result.values())
+    missing = sum(entry["missing"] > 0 for entry in result.values())
+    return 0 if loaded and not missing else 1
 
 
 if __name__ == "__main__":
