@@ -26,12 +26,25 @@ jobs:
       matrix:
         include:
           - variant: fix
-            sha: 0fee92a8f29850be41274d319ecfc6855a81c6f0
+            sha: f945c1dd856d9f09b921013f7b0db9b2a8b06ff3
+            cache: fix
+            execution: DccKeyPipeAlignment;DccKeyPresync;DccKeysFinishedFill;DccKeysFirstWrite;FillCoverKeys;SampledClearKeys;SgprPatternFillKeys;StagedClearSampledRead;PackedUnorm4444DccTarget;PresentKeyWriterWait;T1DccDepthFastRevalidate;TextureMinLodResident;SampledCacheBudget;Srgb8ColorTarget;ClampedGlobalFill;MemoryValueFill;Color565Target;ImageArrayWindowPastLayerLimit;CachedImageMultisampleGuard;LayeredVolumeSubmit;MultisampleTargetReuse;SampleMultisampleTarget;UnclampedNormalizedBlend;FormatD16;StorageImageMips;StorageFlushOrdering;StorageOneSliceArray;StorageOneSliceAlias;StoragePaddingBlocks;StorageCacheBudget;StorageCacheEntries;StorageFillBetweenTexels;StorageEvictionGuestWrites;StorageFreedMemory;StorageKeptBesideCpuWrite;StorageWriteBackOverhang;StorageTextureNonResident;StorageSegmentVolumeUpload;HostWritePendingStorage;ImageStoreMipLine;ViewPastLastMip;LevelPastLastMip;PackedMipTailTarget;PartiallyResidentSnapshot;SnapshotPageDigest;GcnFastClearColorTarget;DepthStorageReuse;DepthSurfaceFromStorage
+            others: CmaskFastClear;DccKeyLayout;DccKeySharing;DccUnwritableKeys;DepthSurfaceReuse;DisplayBufferDcc;Graphics;GuestTextureResource;Recorder;ResidentTargetRegisterClear;TargetStateMemo;TextureFormat;TextureService;TextureTiling
+          - variant: fix-extra
+            sha: f945c1dd856d9f09b921013f7b0db9b2a8b06ff3
+            cache: fix
+            execution: AlphaToCoverage;DepthFastClearSubmit;DepthPlaneSampling;DrawWriteRanges;ImportAfterLabelTrap;NativeMultisampleDepth;ResidentHeapMirror;StencilPlaneMemory
+            others: DccKeySharing
+          - variant: base-extra
+            sha: 496b2139908ebbd3ca7aebd5c1bbd607b43742d1
+            cache: base
+            execution: AlphaToCoverage;DepthFastClearSubmit;DepthPlaneSampling;DrawWriteRanges;ImportAfterLabelTrap;NativeMultisampleDepth;ResidentHeapMirror;StencilPlaneMemory
+            others: DccKeySharing
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     env:
-      EXECUTION_TESTS: >-
-        DccKeyPipeAlignment;DccKeyPresync;DccKeysFinishedFill;DccKeysFirstWrite;FillCoverKeys;SampledClearKeys;SgprPatternFillKeys;StagedClearSampledRead;PackedUnorm4444DccTarget;PresentKeyWriterWait;T1DccDepthFastRevalidate;TextureMinLodResident;SampledCacheBudget;Srgb8ColorTarget;ClampedGlobalFill;MemoryValueFill;Color565Target;ImageArrayWindowPastLayerLimit;CachedImageMultisampleGuard;LayeredVolumeSubmit;MultisampleTargetReuse;SampleMultisampleTarget;UnclampedNormalizedBlend;FormatD16;StorageImageMips;StorageFlushOrdering;StorageOneSliceArray;StorageOneSliceAlias;StoragePaddingBlocks;StorageCacheBudget;StorageCacheEntries;StorageFillBetweenTexels;StorageEvictionGuestWrites;StorageFreedMemory;StorageKeptBesideCpuWrite;StorageWriteBackOverhang;StorageTextureNonResident;StorageSegmentVolumeUpload;HostWritePendingStorage;ImageStoreMipLine;ViewPastLastMip;LevelPastLastMip;PackedMipTailTarget;PartiallyResidentSnapshot;SnapshotPageDigest;GcnFastClearColorTarget;DepthStorageReuse;DepthSurfaceFromStorage
+      EXECUTION_TESTS: ${{ matrix.execution }}
+      OTHER_TESTS: ${{ matrix.others }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,7 +70,7 @@ jobs:
         run: bash tools/ci_lavapipe.sh --build
       - uses: hendrikmuhs/ccache-action@v1.2.28
         with:
-          key: dcc-check-linux-${{ matrix.variant }}
+          key: dcc-check-linux-${{ matrix.cache }}
           max-size: 2G
       - name: Configure
         run: |
@@ -97,7 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 0fee92a8f29850be41274d319ecfc6855a81c6f0
+          ref: f945c1dd856d9f09b921013f7b0db9b2a8b06ff3
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
